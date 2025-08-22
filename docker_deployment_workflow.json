@@ -1,0 +1,65 @@
+{
+  "name": "🐳 Docker VM & Server Deployment",
+  "description": "Complete Docker-based VM creation and server deployment pipeline",
+  "jobs": [
+    {
+      "node_id": "start_node",
+      "type": "start",
+      "attributes": {
+        "label": "🚀 Start Deployment",
+        "description": "Initialize Docker VM and Server deployment pipeline",
+        "triggerOnStart": true
+      },
+      "connections": [{"condition": "out", "targetJobId": "vm_node"}],
+      "dependencies": [],
+      "isConditional": false
+    },
+    {
+      "node_id": "vm_node", 
+      "type": "runvm",
+      "attributes": {
+        "label": "🐳 Create VM",
+        "name": "web-server-vm",
+        "description": "Create Docker container as VM",
+        "image": "ubuntu:22.04",
+        "ports": {"8080": "8080", "3000": "3000"},
+        "environment": {"NODE_ENV": "production", "APP_PORT": "3000"}
+      },
+      "connections": [{"condition": "out", "targetJobId": "server_node"}],
+      "dependencies": [{"condition": "out", "sourceJobId": "start_node"}],
+      "isConditional": false
+    },
+    {
+      "node_id": "server_node",
+      "type": "runserver",
+      "attributes": {
+        "label": "🌐 Deploy Server", 
+        "vm_name": "web-server-vm",
+        "app_name": "demo-app",
+        "app_type": "node",
+        "server_type": "web",
+        "port": 3000,
+        "environment": {"NODE_ENV": "production"}
+      },
+      "connections": [{"condition": "out", "targetJobId": "end_node"}],
+      "dependencies": [{"condition": "out", "sourceJobId": "vm_node"}],
+      "isConditional": false
+    },
+    {
+      "node_id": "end_node",
+      "type": "end",
+      "attributes": {
+        "label": "✅ Deployment Complete",
+        "description": "Docker VM and Server deployment completed successfully"
+      },
+      "connections": [],
+      "dependencies": [{"condition": "out", "sourceJobId": "server_node"}],
+      "isConditional": false
+    }
+  ],
+  "executionFlow": {
+    "startNode": "start_node",
+    "totalJobs": 4,
+    "hasConditionalFlow": false
+  }
+}

@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Workflow Monitor</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .status {
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .status.running { background-color: #fff3cd; border-left: 4px solid #ffc107; }
+        .status.completed { background-color: #d4edda; border-left: 4px solid #28a745; }
+        .status.failed { background-color: #f8d7da; border-left: 4px solid #dc3545; }
+        .status.pending { background-color: #d1ecf1; border-left: 4px solid #17a2b8; }
+        
+        .job {
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 15px;
+            margin: 10px 0;
+            background: #fafafa;
+        }
+        .job-header {
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        .logs {
+            background: #2d3748;
+            color: #e2e8f0;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+            margin-top: 10px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .form-group {
+            margin: 15px 0;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input, button {
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .workflow-controls {
+            background: #e9ecef;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔄 Workflow Automation Monitor</h1>
+        
+        <div class="workflow-controls">
+            <h3>Execute Workflow</h3>
+            <div class="form-group">
+                <label for="workflowId">Workflow ID:</label>
+                <input type="number" id="workflowId" placeholder="Enter workflow ID" value="1">
+            </div>
+            <button onclick="executeWorkflow()">Execute Workflow</button>
+            <button onclick="disconnectWebSocket()">Disconnect</button>
+        </div>
+
+        <div id="workflowStatus" class="status pending">
+            <strong>Status:</strong> Ready to execute workflow
+        </div>
+
+        <div id="jobs"></div>
+
+        <div class="logs">
+            <div id="logs">Waiting for workflow execution...</div>
+        </div>
+    </div>
+
+    <script>
+        let socket = null;
+        let currentExecutionId = null;
+
+        function log(message) {
+            const logs = document.getElementById('logs');
+            const timestamp = new Date().toLocaleTimeString();
+            logs.innerHTML += `[${timestamp}] ${message}<br>`;
+            logs.scrollTop = logs.scrollHeight;
+        }
+
+        function updateWorkflowStatus(status, message) {
+            const statusDiv = document.getElementById('workflowStatus');
+            statusDiv.className = `status ${status}`;
+            statusDiv.innerHTML = `<strong>Status:</strong> ${message}`;
+        }
+
+        function updateJobStatus(jobId, jobLabel, status, result = null, error = null, logs = null) {
+            let jobDiv = document.getElementById(`job_${jobId}`);
+            
+            if (!jobDiv) {
+                jobDiv = document.createElement('div');
+                jobDiv.id = `job_${jobId}`;
+                jobDiv.className = 'job';
+                document.getElementById('jobs').appendChild(jobDiv);
+            }
+
+            let content = `
+                <div class="job-header">${jobLabel || jobId}</div>
+                <div class="status ${status}">Status: ${status}</div>
+            `;
+
+            if (result) {
+                content += `<div><strong>Result:</strong> <code>${JSON.stringify(result, null, 2)}</code></div>`;
+            }
+
+            if (error) {
+                content += `<div style="color: red;"><strong>Error:</strong> ${error}</div>`;
+            }
+
+            if (logs && logs.length > 0) {
+                content += `<div><strong>Logs:</strong><ul>`;
+                logs.forEach(logEntry => {
+                    content += `<li>${logEntry}</li>`;
+                });
+                content += `</ul></div>`;
+            }
+
+            jobDiv.innerHTML = content;
+        }
+
+        function connectWebSocket(executionId) {
+            if (socket) {
+                socket.close();
+            }
+
+            const wsUrl = `ws://localhost:8000/ws/workflow/${executionId}/`;
+            log(`Connecting to WebSocket: ${wsUrl}`);
+
+            socket = new WebSocket(wsUrl);
+
+            socket.onopen = function(event) {
+                log('WebSocket connected successfully');
+                updateWorkflowStatus('running', 'Connected to workflow execution');
+            };
+
+            socket.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                log(`Received: ${JSON.stringify(data)}`);
+
+                if (data.type === 'workflow_update') {
+                    handleWorkflowUpdate(data);
+                }
+            };
+
+            socket.onclose = function(event) {
+                log('WebSocket connection closed');
+                updateWorkflowStatus('pending', 'WebSocket disconnected');
+            };
+
+            socket.onerror = function(error) {
+                log(`WebSocket error: ${error}`);
+                updateWorkflowStatus('failed', 'WebSocket connection error');
+            };
+        }
+
+        function handleWorkflowUpdate(data) {
+            const eventType = data.event_type;
+            const eventData = data.data;
+
+            switch (eventType) {
+                case 'workflow_started':
+                    updateWorkflowStatus('running', `Workflow "${eventData.workflow_name}" started`);
+                    document.getElementById('jobs').innerHTML = ''; // Clear previous jobs
+                    break;
+
+                case 'job_started':
+                    updateJobStatus(eventData.job_id, eventData.job_label, 'running');
+                    break;
+
+                case 'job_completed':
+                    updateJobStatus(
+                        eventData.job_id, 
+                        eventData.job_label || eventData.job_id, 
+                        'completed', 
+                        eventData.result,
+                        null,
+                        eventData.logs
+                    );
+                    break;
+
+                case 'job_failed':
+                    updateJobStatus(
+                        eventData.job_id, 
+                        eventData.job_label || eventData.job_id, 
+                        'failed', 
+                        null,
+                        eventData.error,
+                        eventData.logs
+                    );
+                    break;
+
+                case 'workflow_completed':
+                    updateWorkflowStatus('completed', 'Workflow completed successfully');
+                    log(`Workflow completed with status: ${eventData.status}`);
+                    break;
+
+                case 'workflow_failed':
+                    updateWorkflowStatus('failed', `Workflow failed: ${eventData.error}`);
+                    break;
+            }
+        }
+
+        async function executeWorkflow() {
+            const workflowId = document.getElementById('workflowId').value;
+            
+            if (!workflowId) {
+                alert('Please enter a workflow ID');
+                return;
+            }
+
+            try {
+                log(`Executing workflow ID: ${workflowId}`);
+                
+                const response = await fetch(`/workflow/api/workflows/${workflowId}/execute/`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        // Note: In production, you'll need proper authentication
+                        // 'Authorization': 'Token your_token_here'
+                    },
+                    body: JSON.stringify({
+                        input_data: {}
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const result = await response.json();
+                currentExecutionId = result.execution_id;
+                
+                log(`Workflow execution started. Execution ID: ${currentExecutionId}`);
+                
+                // Connect to WebSocket for real-time updates
+                connectWebSocket(currentExecutionId);
+
+            } catch (error) {
+                log(`Error executing workflow: ${error.message}`);
+                updateWorkflowStatus('failed', `Execution failed: ${error.message}`);
+            }
+        }
+
+        function disconnectWebSocket() {
+            if (socket) {
+                socket.close();
+                socket = null;
+                log('WebSocket disconnected manually');
+            }
+        }
+
+        // Initialize
+        log('Workflow monitor ready. Enter a workflow ID and click Execute.');
+    </script>
+</body>
+</html>

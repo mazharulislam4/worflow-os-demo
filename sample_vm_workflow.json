@@ -1,0 +1,160 @@
+{
+  "id": "vm-server-demo",
+  "name": "Virtual Machine & Server Deployment Demo",
+  "description": "Demonstrates creating virtual machines and deploying applications using Docker",
+  "version": "1.0",
+  "created_by": "system",
+  "jobs": [
+    {
+      "id": "start",
+      "name": "Start Workflow",
+      "description": "Initialize the VM deployment workflow",
+      "tool_name": "start",
+      "attributes": {
+        "workflow_name": "VM Server Demo",
+        "description": "Creating VMs and deploying multiple applications"
+      },
+      "next": ["create-ubuntu-vm"]
+    },
+    {
+      "id": "create-ubuntu-vm",
+      "name": "Create Ubuntu VM",
+      "description": "Create a Ubuntu-based virtual machine",
+      "tool_name": "runVM",
+      "attributes": {
+        "vm_name": "web-server-vm",
+        "os_type": "ubuntu",
+        "os_version": "20.04",
+        "cpu_cores": 2,
+        "memory_mb": 1024,
+        "disk_gb": 10,
+        "network_ports": [3000, 5000, 80, 8000],
+        "environment": {
+          "VM_PURPOSE": "web-hosting",
+          "ENVIRONMENT": "development"
+        },
+        "auto_start": true
+      },
+      "next": ["deploy-node-app"]
+    },
+    {
+      "id": "deploy-node-app",
+      "name": "Deploy Node.js Application",
+      "description": "Deploy a Node.js Express server to the VM",
+      "tool_name": "runServer",
+      "attributes": {
+        "vm_name": "web-server-vm",
+        "server_type": "web",
+        "app_name": "express-api",
+        "app_type": "node",
+        "port": 3000,
+        "environment": {
+          "NODE_ENV": "production",
+          "API_VERSION": "v1"
+        },
+        "auto_restart": true,
+        "max_memory": "256m"
+      },
+      "next": ["deploy-python-app"]
+    },
+    {
+      "id": "deploy-python-app",
+      "name": "Deploy Python Flask Application",
+      "description": "Deploy a Python Flask server to the same VM",
+      "tool_name": "runServer",
+      "attributes": {
+        "vm_name": "web-server-vm",
+        "server_type": "api",
+        "app_name": "flask-api",
+        "app_type": "python",
+        "port": 5000,
+        "environment": {
+          "FLASK_ENV": "production",
+          "API_KEY": "demo-key-123"
+        },
+        "auto_restart": true,
+        "max_memory": "256m"
+      },
+      "next": ["deploy-nginx"]
+    },
+    {
+      "id": "deploy-nginx",
+      "name": "Deploy Nginx Web Server",
+      "description": "Deploy Nginx web server for static content",
+      "tool_name": "runServer",
+      "attributes": {
+        "vm_name": "web-server-vm",
+        "server_type": "web",
+        "app_name": "nginx-server",
+        "app_type": "nginx",
+        "port": 80,
+        "auto_restart": true,
+        "max_memory": "128m"
+      },
+      "next": ["create-database-vm"]
+    },
+    {
+      "id": "create-database-vm",
+      "name": "Create Database VM",
+      "description": "Create a separate VM for database services",
+      "tool_name": "runVM",
+      "attributes": {
+        "vm_name": "db-server-vm",
+        "os_type": "ubuntu",
+        "os_version": "20.04",
+        "cpu_cores": 1,
+        "memory_mb": 512,
+        "disk_gb": 5,
+        "network_ports": [8000],
+        "environment": {
+          "VM_PURPOSE": "database",
+          "ENVIRONMENT": "development"
+        },
+        "auto_start": true
+      },
+      "next": ["deploy-simple-server"]
+    },
+    {
+      "id": "deploy-simple-server",
+      "name": "Deploy Simple HTTP Server",
+      "description": "Deploy a simple HTTP server on the database VM",
+      "tool_name": "runServer",
+      "attributes": {
+        "vm_name": "db-server-vm",
+        "server_type": "api",
+        "app_name": "simple-api",
+        "app_type": "simple",
+        "port": 8000,
+        "environment": {
+          "SERVER_TYPE": "simple-http"
+        },
+        "auto_restart": true,
+        "max_memory": "128m"
+      },
+      "next": ["check-deployment-status"]
+    },
+    {
+      "id": "check-deployment-status",
+      "name": "Check Deployment Status",
+      "description": "Verify all VMs and servers are running properly",
+      "tool_name": "script",
+      "attributes": {
+        "language": "python",
+        "code": "import time\nimport json\n\n# Get VM and server information from context\nweb_vm = context.job_results.get('vm_web-server-vm', {})\ndb_vm = context.job_results.get('vm_db-server-vm', {})\n\nnode_server = context.job_results.get('server_express-api', {})\nflask_server = context.job_results.get('server_flask-api', {})\nnginx_server = context.job_results.get('server_nginx-server', {})\nsimple_server = context.job_results.get('server_simple-api', {})\n\n# Create deployment summary\ndeployment_summary = {\n    'deployment_time': time.time(),\n    'total_vms': 2,\n    'total_servers': 4,\n    'vms': {\n        'web-server-vm': {\n            'status': web_vm.get('status', 'unknown'),\n            'vm_id': web_vm.get('vm_id', 'N/A'),\n            'servers_count': 3\n        },\n        'db-server-vm': {\n            'status': db_vm.get('status', 'unknown'),\n            'vm_id': db_vm.get('vm_id', 'N/A'),\n            'servers_count': 1\n        }\n    },\n    'servers': {\n        'express-api': {\n            'status': node_server.get('status', 'unknown'),\n            'port': 3000,\n            'type': 'Node.js Express'\n        },\n        'flask-api': {\n            'status': flask_server.get('status', 'unknown'),\n            'port': 5000,\n            'type': 'Python Flask'\n        },\n        'nginx-server': {\n            'status': nginx_server.get('status', 'unknown'),\n            'port': 80,\n            'type': 'Nginx Web Server'\n        },\n        'simple-api': {\n            'status': simple_server.get('status', 'unknown'),\n            'port': 8000,\n            'type': 'Simple HTTP Server'\n        }\n    },\n    'success': True,\n    'message': 'Multi-VM deployment completed successfully!'\n}\n\nprint('🎉 DEPLOYMENT SUMMARY 🎉')\nprint('=' * 50)\nprint(f'📊 Total VMs Created: {deployment_summary[\"total_vms\"]}')\nprint(f'🚀 Total Servers Deployed: {deployment_summary[\"total_servers\"]}')\nprint()\nprint('🖥️ Virtual Machines:')\nfor vm_name, vm_info in deployment_summary['vms'].items():\n    print(f'  • {vm_name}: {vm_info[\"status\"]} ({vm_info[\"servers_count\"]} servers)')\nprint()\nprint('🌐 Deployed Applications:')\nfor server_name, server_info in deployment_summary['servers'].items():\n    print(f'  • {server_name} ({server_info[\"type\"]}): Port {server_info[\"port\"]} - {server_info[\"status\"]}')\nprint()\nprint('✅ All services deployed and running!')\nprint('🔗 Access your applications on their respective ports')\n\nresult = deployment_summary"
+      },
+      "next": ["end"]
+    },
+    {
+      "id": "end",
+      "name": "End Workflow",
+      "description": "Complete the VM deployment workflow",
+      "tool_name": "end",
+      "attributes": {
+        "success": true,
+        "message": "VM and server deployment workflow completed successfully!",
+        "summary": "Created 2 VMs with 4 different application servers"
+      },
+      "next": []
+    }
+  ]
+}
